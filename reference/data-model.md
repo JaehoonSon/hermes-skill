@@ -60,6 +60,18 @@ A discovered audience insight surfaced by the strategist — the **read-only dis
 - **Read & triage only.** Acting on a signal means authoring a trigger for its audience yourself — there's no auto-conversion. Surface new ones with `hermes signals discover` (expensive; once per 48h/org).
 - Full columns: [signals.md → Fields](commands/signals.md#fields).
 
+## Template → `email_templates`
+
+A designed email shell — brand chrome (header, footer, theme) around an AI content slot that per-recipient copy renders into.
+
+- Stored as a validated `EmailDesignDocument` IR in `design_json`, **not** raw HTML. Author via `hermes templates design` (AI designer with org brand context); hand-built documents are strictly validated.
+- **Draft-then-publish:** all writes land on `draft_design_json`; `hermes templates publish` promotes the draft to the live `design_json`. Unpublished edits never affect real sends.
+- `is_default = true` is unique per org — the fallback shell for triggers without an explicit template. The first template auto-becomes default.
+- Triggers reference one via `email_template_id`; archiving a referenced template requires choosing a replacement (or detaching).
+- `archived_at` is a soft delete.
+- **Templates only matter in `designed_template` mode.** The org-wide `email_template_mode` (`plain_text` = no HTML, `simple_html` = minimal wrapper, `designed_template`) decides how emails render; each trigger can override it via its own `email_template_mode`. "Make emails plain text" is a mode switch, not a template task.
+- Full columns: [templates.md → Fields](commands/templates.md#fields).
+
 ## Trigger → `triggers`
 
 A campaign definition: an audience (who) plus an intent (what to say).
@@ -102,6 +114,7 @@ trigger fires (manual or scheduled)
 | Connection    | `id` (uuid) | —                                            |
 | Domain        | `id` (uuid) | `domain` (FQDN; accepted everywhere `id` is) |
 | Sender        | `id` (uuid) | —                                            |
+| Template      | `id` (uuid) | —                                            |
 | Trigger       | `id` (uuid) | —                                            |
 | Draft / Email | `id` (uuid) | —                                            |
 

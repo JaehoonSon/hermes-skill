@@ -77,6 +77,34 @@ When you are the in-app assistant, you drive Hermes through the **`hermesApi`** 
 | `GET /domains` · `GET /domains/<id>` | List / show sending domains + DNS records. |
 | `POST /domains` · `POST /domains/<id>/verify` · `DELETE /domains/<id>` | Add / verify / remove a domain. |
 
+### Templates & email modes
+**Mode first.** `plain_text` (no HTML at all) and `simple_html` (minimal wrapper) render **without any template** — when the user asks for plain/simple emails, switch the mode; don't design anything. Templates only matter in `designed_template` mode. Per-trigger overrides ride on `POST/PATCH /triggers` (`email_template_mode`, `email_template_id`).
+
+| Call | Purpose |
+|---|---|
+| `PATCH /templates` body `{ "email_template_mode": "plain_text" \| "simple_html" \| "designed_template" }` | Set the org-wide rendering mode. `designed_template` requires a published template (CONFLICT otherwise). |
+| `GET /templates` | Org `email_template_mode` + `default_template_id` + active templates (light shape; default + unpublished-changes flags). |
+| `GET /templates/<id>` | Full detail: published + draft documents, previews, usage — and **`draft_structure`**, a compact node outline (id + type + text snippet). Read the outline, not the full document, to find edit targets. |
+| `POST /templates/design` body `{ "prompt": "…", "template_id"?, "save"? }` | **Creation & aesthetic redesign** — the AI designer builds a valid document from plain language with org brand context. `template_id` iterates on an existing draft; LLM call, ~30–90 s. |
+| `PATCH /templates/<id>` body `{ name?, operations?, design_json?, publish?, set_default? }` | **The single mutation call.** `operations` is the primary edit path — surgical, deterministic, instant (see below). Steps compose and run in order: rename → edit draft → publish → set-default. |
+| `POST /templates` body `{ name, design_json }` | Create from a complete EmailDesignDocument you already have (strictly validated — for new designs prefer `design`). |
+| `DELETE /templates/<id>` (`?clear_default=true`, `?replacement_template_id=<uuid\|none>`) | Archive. CONFLICT until you resolve default/trigger fallout via the query params. |
+
+**Direct edits with `operations`** — when you know exactly what to change, don't round-trip through the designer LLM. Get a `targetId` from `draft_structure`, then:
+
+```json
+PATCH /templates/<id>
+{ "operations": [
+    { "type": "update_text",  "targetId": "node-abc", "text": "See what's new" },
+    { "type": "update_style", "targetId": "node-abc", "style": { "backgroundColor": "#16a34a" } },
+    { "type": "update_theme", "themePatch": { "colors": { "primary": "#16a34a" } } }
+] }
+```
+
+Operation types: `update_text` · `update_attrs` · `update_style` · `update_theme` · `update_settings` · `insert_node` · `delete_node` · `move_node` · `duplicate_node` · `decompose_node` · `convert_node`. Applied in order against the draft; invalid targets fail with a specific `VALIDATION_FAILED` you can correct from. Add `"publish": true` to the same call to go live at once.
+
+> Rules of thumb: **`design`** for taste ("make it feel premium"), **`operations`** for mechanics ("change the button text/color"), **`design_json`** almost never — full documents fetched through a truncating transport can be silently incomplete. Drafts are always safe: nothing reaches recipients until a `publish`. See [templates.md](commands/templates.md).
+
 ## Async operations — poll for outcomes
 `POST /triggers/<id>/run` and `POST /drafts/approve` are **asynchronous**: they enqueue work and return quickly (a `job_id`), not the final result. Do not claim emails were sent. To observe outcomes, poll:
 

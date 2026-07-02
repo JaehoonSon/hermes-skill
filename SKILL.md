@@ -20,7 +20,8 @@ organization
   ├── connection           (one or more customer data sources — Postgres, MySQL, CSV, Firestore, PostHog, Stripe; one is the default)
   ├── domain → sender      (a verified domain, then one or more sender identities on it)
   ├── signal               (a read-only queue of discovered audience insights; you act on one by authoring a trigger)
-  └── trigger              (detection query + email prompt, both caller-written; bound to one source)
+  ├── template             (a designed email shell — brand chrome + AI content slot; draft-then-publish; one is the default)
+  └── trigger              (detection query + email prompt, both caller-written; bound to one source; renders in a template)
        ├── draft           (one per detected user, per run, awaiting approval)
        └── email           (a sent or in-flight message)
 ```
@@ -78,7 +79,7 @@ The detection query is **not always SQL** — for Firestore and Stripe connectio
 **Command reference (one file per family):**
 - [auth](reference/commands/auth.md), [link](reference/commands/link.md), [orgs](reference/commands/orgs.md)
 - [connections](reference/commands/connections.md), [domains](reference/commands/domains.md), [senders](reference/commands/senders.md)
-- [signals](reference/commands/signals.md), [triggers](reference/commands/triggers.md), [drafts](reference/commands/drafts.md), [emails](reference/commands/emails.md)
+- [signals](reference/commands/signals.md), [templates](reference/commands/templates.md), [triggers](reference/commands/triggers.md), [drafts](reference/commands/drafts.md), [emails](reference/commands/emails.md)
 - [analytics](reference/commands/analytics.md)
 
 **Background:**
