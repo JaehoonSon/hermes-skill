@@ -23,6 +23,7 @@ hermes triggers create --detection-query "<q>" --email-prompt "..." ...   # 5. s
 | `firestore`   | Firestore JSON DSL          | Document  | NoSQL. No joins, no aggregations, restricted query shape. Reads are metered.                                                                                                                                               |
 | `posthog`     | HogQL                       | Analytics | Product analytics events/persons queried through PostHog's Query API. SQL-like, but not Postgres/MySQL SQL. No cross-source joins.                                                                                         |
 | `stripe`      | Stripe JSON DSL             | SaaS API  | Billing data (customers, subscriptions, charges, invoices, …) queried through Stripe's Search/List APIs. No SQL, no joins, no aggregations.                                                                               |
+| `clerk`       | Clerk JSON DSL              | SaaS API  | Identity data (users, organizations, memberships, invitations) queried through Clerk's Backend API. No SQL, no joins, no aggregations.                                                                                     |
 
 The `query_language` field on the schema response is what the agent actually dispatches on. Today:
 
@@ -30,6 +31,7 @@ The `query_language` field on the schema response is what the agent actually dis
 - `firestore` → write a JSON query object (DSL described below).
 - `hogql` → write HogQL for PostHog events/persons.
 - `stripe` → write a JSON query object (Stripe DSL described below).
+- `clerk` → write a JSON query object (Clerk DSL described below).
 
 If a future source family lands (BigQuery, MongoDB, etc.), it will appear here with its own `query_language` value. Read the schema; don't hard-code source types.
 
@@ -309,12 +311,57 @@ Required: rows must include `id` and a non-null `email` (flattened automatically
 
 ---
 
+## SaaS API family: `clerk`
+
+Clerk exposes normalized, read-only rows for `users`, `organizations`, `organization_memberships`, and `organization_invitations`. Schema discovery validates the Backend API key, records live resource counts when available, and excludes private and unsafe user metadata.
+
+### DSL shape
+
+```json
+{
+  "resource": "users",
+  "filters": { "query": "ada" },
+  "orderBy": "-last_active_at",
+  "limit": 50,
+  "offset": 0,
+  "fields": ["id", "email", "full_name", "last_active_at", "public_metadata"]
+}
+```
+
+- `resource` is one of `users`, `organizations`, `organization_memberships`, or `organization_invitations`.
+- `filters` maps Clerk Backend API snake_case filter names to strings, numbers, booleans, or string arrays.
+- `orderBy` maps to Clerk's `order_by` expression (for example `-created_at` or `+email_address`).
+- `limit` defaults to 25 and is capped at 100; `offset` is zero-based.
+- `fields` projects normalized safe fields only. `id` and `email` are always retained.
+
+### Critical caveats
+
+- User-like rows expose top-level `id` and `email`; timestamps are unix milliseconds.
+- Organizations have `email: null` and cannot directly drive email triggers. Use users, memberships, or invitations for recipient cohorts.
+- Membership rows combine the user identifier/email, organization identity, role, and permissions, making them the best resource for organization-specific cohorts.
+- Private and unsafe metadata are never returned. Only `public_metadata` is exposed.
+- The integration is read-only. It uses Clerk Backend API GET endpoints and never creates, updates, bans, or deletes Clerk data.
+
+### Example detection query (Clerk)
+
+```json
+{
+  "resource": "organization_memberships",
+  "orderBy": "-created_at",
+  "limit": 100
+}
+```
+
+Required: sampled rows must include `id` and a non-null `email` before the query can be saved as a trigger.
+
+---
+
 ## How the agent decides which dialect to write
 
 The agent flow is identical regardless of source:
 
 1. **Always start with the schema.** `hermes connections schema` returns the source type, query language, an example query, and the structural snapshot. This is the contract.
-2. **Write a candidate query in the matching dialect.** SQL for SQL family, JSON DSL for Firestore and Stripe, HogQL for PostHog. The example_query field is a literal template — copy and adapt.
+2. **Write a candidate query in the matching dialect.** SQL for SQL family, JSON DSL for Firestore, Stripe, and Clerk, HogQL for PostHog. The example_query field is a literal template — copy and adapt.
 3. **Test before submitting.** `hermes connections query "<q>"` runs the query read-only against the customer's source, returns a sample + count. Iterate here, not on the trigger row.
 4. **Submit the validated query.** `hermes triggers create --detection-query "<q>" --email-prompt "..."` persists the trigger.
 
